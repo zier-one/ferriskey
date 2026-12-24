@@ -75,6 +75,17 @@ pub struct Model {
     pub post_logout_redirect_urises: HasMany<super::post_logout_redirect_uris::Entity>,
     #[sea_orm(has_many)]
     pub pushed_authorization_requests: HasMany<super::pushed_authorization_requests::Entity>,
+    // Hand-maintained: direct FK to the client's home realm. Codegen would instead
+    // emit a `via = "realm_resource_owners"` relation, which represents resource
+    // ownership, not tenant membership.
+    #[sea_orm(
+        belongs_to,
+        from = "realm_id",
+        to = "id",
+        on_update = "NoAction",
+        on_delete = "Cascade"
+    )]
+    pub realms: BelongsTo<super::realms::Entity>,
     #[sea_orm(has_many)]
     pub redirect_urises: HasMany<super::redirect_uris::Entity>,
     #[sea_orm(has_many)]
@@ -83,10 +94,10 @@ pub struct Model {
     pub token_exchange_policies: HasMany<super::token_exchange_policies::Entity>,
     #[sea_orm(has_one)]
     pub users: HasOne<super::users::Entity>,
+    // Hand-maintained: mapping rows are queried directly through
+    // `client_scope_mappings::Entity`; the many-to-many path is exposed via `client_scopes`.
     #[sea_orm(has_many, via = "client_scope_mappings")]
     pub client_scopes: HasMany<super::client_scopes::Entity>,
-    #[sea_orm(has_many, via = "realm_resource_owners")]
-    pub realms: HasMany<super::realms::Entity>,
 }
 
 impl ActiveModelBehavior for ActiveModel {}

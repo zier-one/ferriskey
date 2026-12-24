@@ -8,7 +8,8 @@ use sea_orm::entity::prelude::*;
 pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
     pub id: Uuid,
-    #[sea_orm(unique)]
+    // Hand-maintained: realm_id is not unique; expression unique indexes on
+    // (realm_id, lower(username/email)) make codegen incorrectly mark it unique.
     pub realm_id: Uuid,
     #[sea_orm(unique)]
     pub client_id: Option<Uuid>,

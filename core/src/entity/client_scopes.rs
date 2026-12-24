@@ -31,6 +31,8 @@ pub struct Model {
         on_delete = "Cascade"
     )]
     pub realms: BelongsTo<super::realms::Entity>,
+    // Hand-maintained: mapping rows are queried directly through
+    // `client_scope_mappings::Entity`; the many-to-many path is exposed via `clients`.
     #[sea_orm(has_many, via = "client_scope_mappings")]
     pub clients: HasMany<super::clients::Entity>,
 }

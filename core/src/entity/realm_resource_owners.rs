@@ -2,6 +2,8 @@
 
 use sea_orm::entity::prelude::*;
 
+// Hand-maintained: this table assigns a protected resource URI to its owner
+// client within a realm; it is not a realms <-> clients junction table.
 #[sea_orm::model]
 #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
 #[sea_orm(table_name = "realm_resource_owners")]

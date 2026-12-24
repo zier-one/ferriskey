@@ -35,6 +35,10 @@ pub struct Model {
     pub client_saml_configs: HasMany<super::client_saml_configs::Entity>,
     #[sea_orm(has_many)]
     pub client_scopes: HasMany<super::client_scopes::Entity>,
+    // Hand-maintained: all clients in the realm, not only resource-owner clients.
+    // See clients.realms and `realm_resource_owners` for the ownership relation.
+    #[sea_orm(has_many)]
+    pub clients: HasMany<super::clients::Entity>,
     #[sea_orm(has_many)]
     pub compass_flows: HasMany<super::compass_flows::Entity>,
     #[sea_orm(has_many)]
@@ -63,6 +67,8 @@ pub struct Model {
     pub password_policy: HasOne<super::password_policy::Entity>,
     #[sea_orm(has_many)]
     pub password_reset_tokens: HasMany<super::password_reset_tokens::Entity>,
+    // Hand-maintained: a realm can have multiple layouts; only the default layout is
+    // partially unique, so this relation is has_many rather than the old has_one.
     #[sea_orm(has_many)]
     pub portal_layouts: HasMany<super::portal_layouts::Entity>,
     #[sea_orm(has_many)]
@@ -89,14 +95,14 @@ pub struct Model {
     pub user_federation_providers: HasMany<super::user_federation_providers::Entity>,
     #[sea_orm(has_many)]
     pub user_sessions: HasMany<super::user_sessions::Entity>,
-    #[sea_orm(has_one)]
-    pub users: HasOne<super::users::Entity>,
+    // `users.realm_id` is not unique; expression indexes containing `realm_id`
+    // cause codegen to infer `has_one`, so keep the schema-accurate `has_many`.
+    #[sea_orm(has_many)]
+    pub users: HasMany<super::users::Entity>,
     #[sea_orm(has_many)]
     pub webhook_deliveries: HasMany<super::webhook_deliveries::Entity>,
     #[sea_orm(has_many)]
     pub webhooks: HasMany<super::webhooks::Entity>,
-    #[sea_orm(has_many, via = "realm_resource_owners")]
-    pub clients: HasMany<super::clients::Entity>,
 }
 
 impl ActiveModelBehavior for ActiveModel {}
