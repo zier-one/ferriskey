@@ -1,15 +1,20 @@
+use std::fmt;
+
 use crate::certificate::CertificateSubject;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::authentication::entities::AuthProtocol;
 use crate::client::entities::auth_method::{
     ClientAuthSettings, ClientJwks, TokenEndpointAuthMethod,
 };
 use crate::client::entities::{ClientRegistrationSource, ClientType, MaintenanceSessionStrategy};
+use crate::common::app_errors::CoreError;
 use crate::realm::RealmId;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct CreateClientRequest {
+    pub id: Option<Uuid>,
     pub realm_id: RealmId,
     pub name: String,
     pub client_id: String,
@@ -31,12 +36,47 @@ pub struct CreateClientRequest {
     pub tls_client_certificate_bound_access_tokens: bool,
 }
 
+impl fmt::Debug for CreateClientRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CreateClientRequest")
+            .field("id", &self.id)
+            .field("realm_id", &self.realm_id)
+            .field("name", &self.name)
+            .field("client_id", &self.client_id)
+            .field("secret", &self.secret.as_ref().map(|_| "[REDACTED]"))
+            .field("enabled", &self.enabled)
+            .field("protocol", &self.protocol)
+            .field("public_client", &self.public_client)
+            .field("service_account_enabled", &self.service_account_enabled)
+            .field(
+                "direct_access_grants_enabled",
+                &self.direct_access_grants_enabled,
+            )
+            .field(
+                "oauth_device_code_grant_enabled",
+                &self.oauth_device_code_grant_enabled,
+            )
+            .field("token_exchange_enabled", &self.token_exchange_enabled)
+            .field("client_type", &self.client_type)
+            .field("require_pkce", &self.require_pkce)
+            .field("consent_required", &self.consent_required)
+            .field("registration_source", &self.registration_source)
+            .field("auth", &self.auth)
+            .field(
+                "tls_client_certificate_bound_access_tokens",
+                &self.tls_client_certificate_bound_access_tokens,
+            )
+            .finish()
+    }
+}
+
 impl CreateClientRequest {
     pub fn create_realm_system_client(
         realm_id: RealmId,
         client_name: String,
     ) -> CreateClientRequest {
         CreateClientRequest {
+            id: None,
             realm_id,
             client_id: client_name.clone(),
             client_type: ClientType::System,
@@ -58,7 +98,19 @@ impl CreateClientRequest {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+pub const BROWSER_SYSTEM_CLIENTS: [&str; 2] = ["security-admin-console", "ferriskey-account"];
+
+pub fn refuse_bound_browser_client(client_id: &str, bound: bool) -> Result<(), CoreError> {
+    if bound && BROWSER_SYSTEM_CLIENTS.contains(&client_id) {
+        return Err(CoreError::InvalidClientAuthentication(format!(
+            "{client_id} signs in from a browser, which presents no client certificate, so its access tokens cannot be bound to one"
+        )));
+    }
+
+    Ok(())
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct UpdateClientRequest {
     pub name: Option<String>,
     pub client_id: Option<String>,
@@ -91,6 +143,21 @@ impl UpdateClientRequest {
             || self.jwks.is_some()
             || self.jwks_uri.is_some()
             || self.certificate_subject.is_some()
+    }
+
+    pub fn keeps_browser_client_unbound(
+        &self,
+        client: &crate::client::entities::Client,
+    ) -> Result<(), CoreError> {
+        let client_id = self.client_id.as_deref().unwrap_or(&client.client_id);
+        let bound = self
+            .tls_client_certificate_bound_access_tokens
+            .unwrap_or(client.tls_client_certificate_bound_access_tokens);
+        let becomes_bound = bound
+            && (!client.tls_client_certificate_bound_access_tokens
+                || client_id != client.client_id);
+
+        refuse_bound_browser_client(client_id, becomes_bound)
     }
 
     /// The authentication settings `client` would have once this update applies.
@@ -146,4 +213,26 @@ pub struct CreateSamlAttributeMapperRequest {
     pub name: String,
     pub name_format: String,
     pub source: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn create_client_request_debug_redacts_secret() {
+        let secret = "super-sensitive-initial-client-secret-value";
+        let mut req = CreateClientRequest::create_realm_system_client(
+            RealmId::from(Uuid::new_v4()),
+            "api".to_string(),
+        );
+        req.secret = Some(secret.to_string());
+
+        let rendered = format!("{req:?}");
+        assert!(
+            !rendered.contains(secret),
+            "Debug output must redact client secret: {rendered}"
+        );
+        assert!(rendered.contains("[REDACTED]"));
+    }
 }

@@ -27,7 +27,7 @@ use ferriskey_core::domain::common::entities::app_errors::CoreError;
     path = "/protocol/openid-connect/token/introspect",
     tag = "auth",
     summary = "Token introspection",
-    description = "OAuth2/OIDC Token Introspection (RFC 7662). Only confidential clients may call this endpoint, authenticated with their registered method: client_secret_basic, client_secret_post, client_secret_jwt or private_key_jwt. Authorization requires the caller's service account to have the role `introspect` (treated as the `introspect` scope).",
+    description = "OAuth2/OIDC Token Introspection (RFC 7662). Only confidential clients may call this endpoint, authenticated with their registered method: client_secret_basic, client_secret_post, client_secret_jwt or private_key_jwt. Any enabled confidential client of the realm may introspect its access tokens; no role is required. A refresh token is reported only to the client it was issued to: any other client gets `active: false`.",
     request_body = IntrospectRequestValidator,
     params(
       ("realm_name" = String, Path, description = "Realm name")
@@ -101,4 +101,59 @@ pub async fn introspect_token(
     };
 
     Ok(Response::OK(response))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::router::AuthenticationApiDoc;
+    use serde_json::Value;
+    use utoipa::OpenApi;
+
+    #[test]
+    fn openapi_registers_introspection_response_and_audience_schema() {
+        let doc: Value =
+            serde_json::to_value(AuthenticationApiDoc::openapi()).expect("serialize OpenAPI doc");
+        let schemas = doc["components"]["schemas"]
+            .as_object()
+            .expect("components.schemas");
+
+        let response = schemas
+            .get("TokenIntrospectionResponse")
+            .expect("TokenIntrospectionResponse schema registered");
+        let props = response["properties"]
+            .as_object()
+            .expect("TokenIntrospectionResponse properties");
+
+        for field in [
+            "active",
+            "azp",
+            "preferred_username",
+            "username",
+            "email",
+            "sid",
+            "aud",
+        ] {
+            assert!(
+                props.contains_key(field),
+                "missing {field} in TokenIntrospectionResponse schema: {response}"
+            );
+        }
+
+        let audience = schemas
+            .get("IntrospectionAudience")
+            .expect("IntrospectionAudience schema registered (no dangling $ref)");
+        let variants = audience["oneOf"]
+            .as_array()
+            .expect("IntrospectionAudience oneOf variants");
+        assert!(
+            variants.iter().any(|v| v["type"] == "string"),
+            "IntrospectionAudience must allow string: {audience}"
+        );
+        assert!(
+            variants
+                .iter()
+                .any(|v| v["type"] == "array" && v["items"]["type"] == "string"),
+            "IntrospectionAudience must allow string array: {audience}"
+        );
+    }
 }
